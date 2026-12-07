@@ -45,13 +45,20 @@ static bool launch(LSHandle *handle, LSMessage *message, void *context)
 	assert(parsed);
 	char *id = get_string(parsed, "id");
 	assert(id && strcmp(id, expected->id) == 0);
-	jvalue_ref params = jobject_get(parsed, key_buf("params"));
-	char *arg = get_string(params, "arg");
-	assert(arg && strcmp(arg, "keep") == 0);
+	jvalue_ref original = parse_object(message->payload);
+	assert(original);
+	assert(jobject_set(original, key_buf("id"), jstring_create(expected->id)));
+	assert(jvalue_equal(parsed, original));
 	g_free(id);
-	g_free(arg);
+	j_release(&original);
 	j_release(&parsed);
 	return false;
+}
+
+static bool launch_after_retry(LSHandle *handle, LSMessage *message, void *context)
+{
+	launch(handle, message, context);
+	return true;
 }
 
 static void expect_launch(LSHandle *handle, LSMethodFunction dispatch, const char *service,
@@ -79,10 +86,23 @@ int main(void)
 	write_text("apps/org.example.home/appinfo.json", "{\"id\":\"org.example.home\"}");
 	LSHandle sam = {.name = "com.webos.applicationManager"};
 	LSMethod methods[] = {{"launch", launch, LUNA_METHOD_FLAG_VALIDATE_IN}, {"launchDefaultApp", launch, 0}, {NULL, NULL, 0}};
+	/* A publish failure can leave a local handler behind. It must still call its original callback. */
+	LSHandle failed = {.name = sam.name, .fail_registration = true};
+	assert(!LSRegisterCategory(&failed, "/", methods, NULL, NULL, NULL));
+	expect_launch(&failed, failed.root[0].function, NULL, "org.example.player", DIRECT, STOCK, false);
+	LSHandle retry = {.name = sam.name};
+	LSMethod retry_methods[] = {{"launch", launch_after_retry, 0}, {NULL, NULL, 0}};
+	assert(LSRegisterCategory(&retry, "/", retry_methods, NULL, NULL, NULL));
+	LSMessage retry_request = {DIRECT, NULL, "org.example.player"};
+	Launch expected_retry = {&retry, &retry_request, STOCK, false, 0};
+	assert(retry.root[0].function(&retry, &retry_request, &expected_retry));
+	assert(expected_retry.calls == 1);
+
 	assert(LSRegisterCategory(&sam, "/", methods, NULL, NULL, NULL));
 	assert(sam.root[0].flags == LUNA_METHOD_FLAG_VALIDATE_IN);
 	LSMethodFunction direct = sam.root[0].function;
 	expect_launch(&sam, direct, NULL, "org.example.player", DIRECT, "org.example.home", true);
+	expect_launch(&failed, failed.root[0].function, NULL, "org.example.player", DIRECT, STOCK, false);
 	assert(LSRegisterCategory(&sam, NULL, methods, NULL, NULL, NULL));
 	direct = sam.root[0].function;
 	expect_launch(&sam, direct, "org.example.other.service", "org.example.other", DIRECT, "org.example.home", true);
@@ -99,9 +119,24 @@ int main(void)
 	expect_launch(&sam, direct, NULL, "org.example.player", "{\"id\":\"" STOCK "\\u0000extra\"}", NULL, false);
 	expect_launch(&sam, direct, NULL, "org.example.player", "{\"id\":\"" STOCK "\"", NULL, false);
 
+	/* Explicitly disabled preloading still redirects, keeping all fields except the target ID. */
+	expect_launch(&sam, direct, NULL, "org.example.player",
+		"{\"id\":\"" STOCK "\",\"preloadOnly\":false,\"params\":{\"preloadOnly\":true,\"nested\":{\"arg\":\"keep\"}}}",
+		"org.example.home", true);
+	expect_launch(&sam, direct, NULL, "org.example.player",
+		"{\"id\":\"" STOCK "\",\"preload\":\"\",\"preloadOnly\":\"true\"}", "org.example.home", true);
+	expect_launch(&sam, direct, NULL, "org.example.player",
+		"{\"id\":\"" STOCK "\",\"preload\":\"unsupported\"}", "org.example.home", true);
+
 	/* Preserve firmware preload and internal Luna requests, even when a launcher is ready. */
 	expect_launch(&sam, direct, NULL, "org.example.player",
-		"{\"id\":\"" STOCK "\",\"preload\":\"full\",\"preloadOnly\":true,\"params\":{\"arg\":\"keep\"}}", STOCK, false);
+		"{\"id\":\"" STOCK "\",\"preloadOnly\":true}", STOCK, false);
+	const char *const preload_modes[] = {"full", "semi-full", "partial", "minimal", "criu"};
+	for (size_t i = 0; i < G_N_ELEMENTS(preload_modes); ++i) {
+		char payload[128];
+		snprintf(payload, sizeof(payload), "{\"id\":\"" STOCK "\",\"preload\":\"%s\"}", preload_modes[i]);
+		expect_launch(&sam, direct, NULL, "org.example.player", payload, STOCK, false);
+	}
 	expect_launch(&sam, direct, "com.webos.service.preloadmanager", NULL, DIRECT, STOCK, false);
 	expect_launch(&sam, direct, "com.webos.applicationManager", NULL, DIRECT, STOCK, false);
 

@@ -134,7 +134,7 @@ target_compile_definitions(test-sam-interposer PRIVATE HC_SAM_STATE_DIR="state" 
 	HC_SAM_APP_ROOTS="apps" HC_SAM_TEST_OWNER)
 target_link_libraries(test-sam-interposer PRIVATE fake-sam-ls2 pbnjson_c glib-2.0 ${CMAKE_DL_LIBS})
 hc_test_program(test-sam-hook SOURCES test/test-sam-hook.c src/json.c LIBS fake-sam-ls2 pbnjson_c glib-2.0)
-add_dependencies(test-sam-hook test-sam-interposer)
+add_dependencies(test-sam-hook test-sam-interposer homechooser-sam-hook)
 
 set(check_abi sh "${CMAKE_CURRENT_SOURCE_DIR}/test/check-abi.sh")
 set(service "$<TARGET_FILE:homechooser-service>")

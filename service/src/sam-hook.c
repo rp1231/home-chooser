@@ -44,6 +44,7 @@ enum { MAX_METHODS = 256, CHOICE_SIZE = 132, MAX_JSON_SIZE = 65536 };
 static bool (*register_category)(LSHandle *, const char *, LSMethod *, LSSignal *, LSProperty *, LSError *);
 static const char *(*get_payload)(LSMessage *);
 static _Atomic(LSMethodFunction) launch_method;
+static _Atomic(LSHandle *) launch_handle;
 
 typedef struct {
 	LSMessage *message;
@@ -127,10 +128,14 @@ static bool installed(const char *id)
 static bool system_launch(LSMessage *message, jvalue_ref payload)
 {
 	const char *sender = LSMessageGetSenderServiceName(message);
-	/* The firmware's preload manager uses /launch with preload/preloadOnly.
-	 * SAM's own LS2 role includes these aliases. Other internal launches run
-	 * inside SAM without passing through this Luna callback. */
-	return jobject_containskey(payload, key_buf("preload")) || jobject_containskey(payload, key_buf("preloadOnly")) ||
+	jvalue_ref only = jobject_get(payload, key_buf("preloadOnly"));
+	bool preload_only = false;
+	/* Preload modes are from the firmware's applicationManager.launch.schema.
+	 * SAM's LS2 role includes the aliases below. Launches within SAM bypass this callback. */
+	return (jis_boolean(only) && jboolean_get(only, &preload_only) == CONV_OK && preload_only) ||
+		member_eq(payload, "preload", "full") || member_eq(payload, "preload", "semi-full") ||
+		member_eq(payload, "preload", "partial") || member_eq(payload, "preload", "minimal") ||
+		member_eq(payload, "preload", "criu") ||
 		equal(sender, "com.webos.service.preloadmanager") || equal(sender, HC_LUNA_IDENTITY) ||
 		equal(sender, "com.webos.service.applicationmanager") || equal(sender, "com.webos.service.applicationManager") ||
 		equal(sender, "com.webos.service.systemmanager");
@@ -169,12 +174,14 @@ static const char *redirect(LSMessage *message, jvalue_ref payload)
 
 static bool launch(LSHandle *handle, LSMessage *message, void *context)
 {
+	LSMethodFunction original = atomic_load(&launch_method);
+	if (atomic_load(&launch_handle) != handle) return original(handle, message, context);
 	const char *raw = get_payload(message);
 	jvalue_ref payload = raw && strnlen(raw, MAX_JSON_SIZE) < MAX_JSON_SIZE ? parse_object(raw) : NULL;
 	const char *replacement = payload && member_eq(payload, "id", HC_STOCK_HOME_ID) ? redirect(message, payload) : NULL;
 	PayloadScope previous = scope;
 	scope = (PayloadScope){ message, replacement };
-	bool result = atomic_load(&launch_method)(handle, message, context);
+	bool result = original(handle, message, context);
 	scope = previous;
 	j_release(&payload);
 	return result;
@@ -203,7 +210,11 @@ EXPORTED bool LSRegisterCategory(LSHandle *handle, const char *category, LSMetho
 				LSMethod copy[MAX_METHODS];
 				memcpy(copy, methods, (count + 1) * sizeof(*copy));
 				copy[index].function = launch;
-				return register_category(handle, category, copy, signals, properties, error);
+				bool registered = register_category(handle, category, copy, signals, properties, error);
+				/* LS2 can retain the local method after a hub publish failure.
+				 * Keep its original callback and redirect only after a successful registration. */
+				if (registered) atomic_store(&launch_handle, handle);
+				return registered;
 			}
 		}
 	}

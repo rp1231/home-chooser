@@ -4,6 +4,7 @@
 
 struct LSHandle {
 	const char *name;
+	bool fail_registration;
 	LSMethod root[4];
 	LSMethod internal[4];
 };

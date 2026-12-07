@@ -118,7 +118,7 @@ ExternalProject_Add(arm-programs
 	CMAKE_CACHE_ARGS ${cache_args}
 	BUILD_COMMAND "${CMAKE_COMMAND}" --build "${arm}" --target ${programs}
 	BUILD_ALWAYS ON
-	BUILD_BYPRODUCTS ${byproducts}
+	BUILD_BYPRODUCTS ${byproducts} "${arm}/libhomechooser-sam-hook.so" "${arm}/libtest-sam-interposer.so"
 	INSTALL_COMMAND "")
 
 set(qemu "${QEMU_ARM}" -L "${KEYFILTER_ROOTFS}")

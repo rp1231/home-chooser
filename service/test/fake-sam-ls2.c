@@ -12,7 +12,8 @@ bool LSRegisterCategory(LSHandle *handle, const char *category, LSMethod *method
 	LSMethod *table = category && strcmp(category, "/") ? handle->internal : handle->root;
 	for (size_t i = 0; i < 4; ++i) {
 		table[i] = methods[i];
-		if (!methods[i].name) return true;
+		/* Firmware can keep the local category when publishing it to the hub fails. */
+		if (!methods[i].name) return !handle->fail_registration;
 	}
 	abort();
 }

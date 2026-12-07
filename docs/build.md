@@ -70,9 +70,12 @@ cmake --build build/service-sam-test
 ctest --test-dir build/service-sam-test -R '^test-sam-hook$' --output-on-failure
 ```
 
-The prototype library is an explicit `homechooser-sam-hook` build target. On
-webOS 26 build `11.0.0-6604`, SAM starts before writable Home Chooser state and
-the Homebrew Channel boot hook are available. Automatic activation and actual
+The QEMU build produces `arm/libhomechooser-sam-hook.so` from the
+`homechooser-sam-hook` target and runs the test with the fake LS2 interposer.
+The prototype records route decisions in syslog at `LOG_INFO` with the
+`HomeChooser DIRECT_HOME_LAUNCH` prefix. On webOS 26 build `11.0.0-6604`,
+SAM starts before writable Home Chooser state and the Homebrew Channel boot
+hook are available. Automatic activation and actual
 Punktfunk playback remain unverified. The app package and boot script leave SAM
 startup alone.
 
