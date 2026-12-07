@@ -58,7 +58,7 @@ set(SERVICE_SOURCES src/main.c src/apps.c src/bootlink.c src/notify.c
 	src/service/main.c src/service/reply.c src/service/files.c src/service/call.c
 	src/service/run.c src/service/launcher.c src/service/catalog.c src/service/subscribe.c
 	src/service/system.c src/service/revive-glue.c src/luna-child.c)
-set(WATCHER_SOURCES src/watcher/core.c src/watcher/record.c src/watcher/restore.c src/watcher/preload.c src/watcher/notify.c src/watcher/gate.c src/watcher/input.c src/watcher/previous.c src/watcher/memory.c)
+set(WATCHER_SOURCES src/watcher/core.c src/watcher/record.c src/watcher/restore.c src/watcher/preload.c src/watcher/notify.c src/watcher/gate.c src/watcher/direct.c src/watcher/input.c src/watcher/previous.c src/watcher/memory.c)
 set(DAEMON_SOURCES src/daemon-main.c src/homekey-main.c src/luna-child.c src/watcher/main.c ${WATCHER_SOURCES})
 set(GATE_LIB_SOURCES src/gate/decide.c src/gate/run.c)
 set(GATE_SOURCES src/gate/main.c ${GATE_LIB_SOURCES})
@@ -80,8 +80,8 @@ hc_binary(homechooser-daemon SOURCES ${DAEMON_SOURCES} LIBS ${DAEMON_LIBS})
 hc_binary(homechooser-home-gate SOURCES ${GATE_SOURCES} LIBS ${DAEMON_LIBS})
 
 set(SAM_HOOK_SOURCES src/sam-hook.c src/json.c src/policy.c)
-# Lab prototype for build 11.0.0-6604. Explicit target only, outside the service package.
-add_library(homechooser-sam-hook SHARED EXCLUDE_FROM_ALL ${SAM_HOOK_SOURCES})
+# SAM pre-launch direct Home redirect on webOS 11+ (issue #1).
+add_library(homechooser-sam-hook SHARED ${SAM_HOOK_SOURCES})
 set_target_properties(homechooser-sam-hook PROPERTIES C_VISIBILITY_PRESET hidden)
 target_link_libraries(homechooser-sam-hook PRIVATE luna-service2 pbnjson_c glib-2.0 ${CMAKE_DL_LIBS})
 add_custom_command(TARGET homechooser-sam-hook POST_BUILD
