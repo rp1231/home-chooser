@@ -79,6 +79,14 @@ hc_binary(homechooser-daemon SOURCES ${DAEMON_SOURCES} LIBS ${DAEMON_LIBS})
 # SAM runs this as com.webos.app.home on 6-9 (docs/home-gate.md); luna-send children only.
 hc_binary(homechooser-home-gate SOURCES ${GATE_SOURCES} LIBS ${DAEMON_LIBS})
 
+set(SAM_HOOK_SOURCES src/sam-hook.c src/json.c src/policy.c)
+# Lab prototype for build 11.0.0-6604. Explicit target only, outside the service package.
+add_library(homechooser-sam-hook SHARED EXCLUDE_FROM_ALL ${SAM_HOOK_SOURCES})
+set_target_properties(homechooser-sam-hook PROPERTIES C_VISIBILITY_PRESET hidden)
+target_link_libraries(homechooser-sam-hook PRIVATE luna-service2 pbnjson_c glib-2.0 ${CMAKE_DL_LIBS})
+add_custom_command(TARGET homechooser-sam-hook POST_BUILD
+	COMMAND "${CMAKE_STRIP}" "$<TARGET_FILE:homechooser-sam-hook>" VERBATIM)
+
 # ARM test programs, run under qemu by the host test project (service/test); not built by default.
 function(hc_test_program name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBS")
@@ -117,6 +125,16 @@ hc_test_program(test-launcher-subscribe
 		src/fs.c src/policy.c src/nameowner.c
 	LIBS ${DAEMON_LIBS})
 target_link_options(test-launcher-subscribe PRIVATE "LINKER:--wrap=run_argv,--wrap=geteuid,--wrap=read_choice")
+
+# A fake SAM dispatches the registered LS2 callbacks. Run it with the real interposer loaded.
+add_library(fake-sam-ls2 SHARED EXCLUDE_FROM_ALL test/fake-sam-ls2.c)
+add_library(test-sam-interposer SHARED EXCLUDE_FROM_ALL ${SAM_HOOK_SOURCES})
+set_target_properties(test-sam-interposer PROPERTIES C_VISIBILITY_PRESET hidden)
+target_compile_definitions(test-sam-interposer PRIVATE HC_SAM_STATE_DIR="state" HC_SAM_RUNTIME_DIR="state"
+	HC_SAM_APP_ROOTS="apps" HC_SAM_TEST_OWNER)
+target_link_libraries(test-sam-interposer PRIVATE fake-sam-ls2 pbnjson_c glib-2.0 ${CMAKE_DL_LIBS})
+hc_test_program(test-sam-hook SOURCES test/test-sam-hook.c src/json.c LIBS fake-sam-ls2 pbnjson_c glib-2.0)
+add_dependencies(test-sam-hook test-sam-interposer)
 
 set(check_abi sh "${CMAKE_CURRENT_SOURCE_DIR}/test/check-abi.sh")
 set(service "$<TARGET_FILE:homechooser-service>")
